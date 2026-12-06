@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; img-src 'self' blob: data: https://tiles.openfreemap.org; connect-src 'self' https://tiles.openfreemap.org https://msearch.gsi.go.jp https://nominatim.openstreetmap.org https://api.transitous.org; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="description" content="Plan trips, share costs, and keep your maps and guides with you.">
+  <meta name="theme-color" content="#12324a">
+  <title>TRACOM</title>
+  <script src="js/theme.js"></script>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-180.png">
+  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header id="top"></header>
+  <div id="strip"></div>
+  <main id="view"><noscript>TRACOM needs JavaScript. / O TRACOM precisa de JavaScript.</noscript></main>
+  <nav id="nav" hidden></nav>
+  <div id="toast" role="status" hidden></div>
+  <div id="print"></div>
+</body>
+</html>
