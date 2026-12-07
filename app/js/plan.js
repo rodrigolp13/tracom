@@ -5,7 +5,7 @@ import { S, go, update, tryUpdate, upsert, removeFrom, fmtDate, fmtRange, longDa
 import { uid, tripDays, stageOn, plansOn, strayPlans, bookingIssue, nextUp } from './core.js';
 import { ISSUES, dueText } from './overview.js';
 import { mapBox, editPlace, locate } from './map.js';
-import { findAddress, directionsBtn } from './nav.js';
+import { findAddress, openDirections, routeLabel, routeFits, routeChips, stopsOn } from './nav.js';
 
 const BOOKING_KINDS = () => [['stay', t('Stay')], ['transport', t('Transport')], ['activity', t('Activity')], ['other', t('Other')]];
 const STATES = () => [['needed', t('To book')], ['booked', t('Booked')], ['cancelled', t('Cancelled')]];
@@ -25,7 +25,8 @@ export function editPlan(p, date = currentDay()) {
     { name: 'date', label: t('Date'), type: 'date', required: true, value: p?.date ?? date },
     { name: 'time', label: t('Time'), type: 'time', value: p?.time },
     { name: 'placeId', label: t('Place'), type: 'select', value: p?.placeId, options: placeOptions() },
-  ], async v => dateError(v.date) || void await update(x => upsert(x.plans, { id: p?.id ?? uid(), date: v.date, time: v.time.slice(0, 5), text: v.text, placeId: v.placeId, icon: v.icon })), remove('plans', p, p?.text));
+  ], async v => dateError(v.date) || void await update(x => upsert(x.plans, { id: p?.id ?? uid(), date: v.date, time: v.time.slice(0, 5), text: v.text, placeId: v.placeId, icon: v.icon,
+    route: p && p.placeId === v.placeId && p.date === v.date ? p.route : null })), remove('plans', p, p?.text));   // a saved route only fits the same place and day
 }
 export function editBooking(b) {
   form(t('Booking'), [
@@ -77,6 +78,20 @@ export function planPage() {
     numbers.set(p.id, route.length);
     labels.set(at.id, labels.has(at.id) ? `${labels.get(at.id)}·${route.length}` : String(route.length));
   }
+  // between two stops: the saved route, drawn for real, or a dotted straight line and a link to plan it
+  const stops = stopsOn(trip, day), legs = [], dashes = [];
+  stops.forEach((p, i) => {
+    if (!i) return;
+    const prev = stops[i - 1], a = placeOf(prev), b = placeOf(p);
+    if (routeFits(prev, p)) for (const l of p.route.legs) { if (l.coords.length > 1) legs.push({ coords: l.coords, color: l.mode === 'walk' ? '#5f6b73' : l.color || '#12324a', walk: l.mode === 'walk' }); }
+    else dashes.push([[a.lng, a.lat], [b.lng, b.lat]]);
+  });
+  const way = (prev, p) => {
+    const fits = routeFits(prev, p), open = () => { S.view.day = day; openDirections({ day, from: prev.placeId, to: p.placeId, plan: p.id }); };
+    return h('li.way', null, h('time'), h('span.way-line', { 'aria-hidden': 'true' }),
+      h('button.way-btn' + (fits ? '.saved' : ''), { type: 'button', onclick: open, 'aria-label': fits ? `${t('Directions')}: ${routeLabel(trip, p.route)}` : t('Directions from {a} to {b}', { a: numbers.get(prev.id), b: numbers.get(p.id) }) },
+        fits ? [h('span.grow', null, h('small', null, routeLabel(trip, p.route)), routeChips(p.route))] : [icon('route'), h('span.grow', null, t('Directions from {a} to {b}', { a: numbers.get(prev.id), b: numbers.get(p.id) }))]));
+  };
   const inStage = trip.places.filter(p => stage && p.stageId === stage.id);
   const places = route.length ? [...new Set(route)] : inStage.length ? inStage : trip.places;
   const note = h('p.muted.small');
@@ -86,19 +101,20 @@ export function planPage() {
   queueMicrotask(() => { const on = strip.querySelector('[aria-pressed=true]'); if (on) strip.scrollLeft = on.offsetLeft - strip.clientWidth / 2 + on.offsetWidth / 2; });
   const weekday = fmtDate(day, { weekday: 'long' });
   return [
-    h('div.map-top', null, mapBox({ key: trip.id + day, trip, places, labels, route, lines: [], current: next?.placeId && nextId ? next.placeId : '', note,
-      hint: route.length > 1 ? t('Lines join a day’s places in order. They aren’t directions.') : t('Tap the map to add a place.'), onTap: at => { S.view.newStage = stage?.id; editPlace(null, at, day); } }, 'full'),
+    h('div.map-top', null, mapBox({ key: trip.id + day, trip, places, labels, route, dashes, legs, lines: [], current: next?.placeId && nextId ? next.placeId : '', note,
+      hint: dashes.length ? t('Dotted lines join a day’s places in order. Plan the way between two of them with Directions.') : route.length > 1 ? t('The lines are the directions saved in the plan.') : t('Tap the map to add a place.'), onTap: at => { S.view.newStage = stage?.id; editPlace(null, at, day); } }, 'full'),
       iconBtn('locate', t('Use my location'), () => { S.view.newStage = stage?.id; locate(day); }, 'round.map-btn')),
     h('div.sheet.over-map', null,
       strip,
       h('div.day-head', null, h('h1', null, [weekday[0].toUpperCase() + weekday.slice(1), stage?.name].filter(Boolean).join(' · ')), h('small', null, fmtDate(day, { day: 'numeric', month: 'long' }) + (day === today() ? ` · ${t('Today')}` : ''))),
       stray.length > 0 && h('section.card.alert', null, h('h2', null, icon('warn'), t('Outside the trip dates')), stray.map(p => h('button.row', { type: 'button', onclick: () => editPlan(p) }, badge(p.icon), h('span.grow', null, h('b.pre', null, p.text), h('small', null, longDate(p.date)))))),
       items.length ? h('ol.timeline', null, items.map(p => {
-        const [title, sub] = planLines(trip, p), under = [p.id === nextId && t('Next up'), sub].filter(Boolean).join(' · ');
-        return h('li' + (p.id === nextId ? '.current' : ''), null, h('time', null, p.time || '–'), h('span.stop' + (numbers.has(p.id) ? '' : '.none'), null, numbers.get(p.id) && String(numbers.get(p.id))),
-          h('button.card', { type: 'button', onclick: () => editPlan(p) }, badge(p.icon), h('span.grow', null, h('b.pre', null, title), under && h('small.pre', null, under))));
+        const [title, sub] = planLines(trip, p), under = [p.id === nextId && t('Next up'), sub].filter(Boolean).join(' · '), k = stops.indexOf(p);
+        return [k > 0 && way(stops[k - 1], p), h('li' + (p.id === nextId ? '.current' : ''), null, h('time', null, p.time || '–'), h('span.stop' + (numbers.has(p.id) ? '' : '.none'), null, numbers.get(p.id) && String(numbers.get(p.id))),
+          h('button.card', { type: 'button', onclick: () => editPlan(p) }, badge(p.icon), h('span.grow', null, h('b.pre', null, title), under && h('small.pre', null, under))))];
       })) : h('p.muted.empty-day', null, t('Nothing planned.')),
-      btn('+ ' + t('Add to this day'), () => editPlan(null, day), 'wide'), note),
+      btn('+ ' + t('Add to this day'), () => editPlan(null, day), 'wide'),
+      btn([icon('route'), t('Directions')], () => { S.view.day = day; openDirections({ day, from: stops[0]?.placeId, to: stops[1]?.placeId }); }, 'wide.icon-label'), note),
   ];
 }
 
@@ -113,7 +129,7 @@ export function bookingsPage() {
         h('span.grow', null, h('b', null, b.title), h('small', null, [fmtRange(b.start, b.end), b.stageId && nameOf(trip.stages, b.stageId, t('Removed stage')), b.code].filter(Boolean).join(' · ')),
           place && h('small.booked', null, icon('pin'), place.address || place.name),
           issue && h('small.warn', null, '⚠ ' + t(ISSUES[issue])), b.status === 'needed' && b.due && h('small', null, dueText(b.due))),
-        h('span.tag.' + b.status, null, bookingState(b.status))), place && directionsBtn(place, 'bookings'));
+        h('span.tag.' + b.status, null, bookingState(b.status))));
     }))];
 }
 

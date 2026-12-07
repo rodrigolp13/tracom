@@ -7,7 +7,7 @@ import { tripPage, settingsPage, peoplePage } from './overview.js';
 import { moneyPage, editExpense } from './money.js';
 import { planPage, bookingsPage, checklistPage, currentDay, editPlan, editBooking } from './plan.js';
 import { placesPage, findPlace, closeMap } from './map.js';
-import { routePage, routeBack } from './nav.js';
+import { routePage } from './nav.js';
 import { guidePage, guideButtons } from './guide.js';
 import { dropPhotoUrls } from './photos.js';
 import { homePage, appSettingsPage, appLang } from './home.js';
@@ -46,7 +46,7 @@ function render() {
 
   const gone = name === 'trip' && ended(S.trip);   // removed, deleted or copied: a normal page explains it (part 11)
   const bare = page ? !gone && (page.bare || (name === 'guide' && S.trip.guide.length > 0 && !S.view.guideEdit)) : name === 'home' || !!SPECIAL[name];
-  const back = page && !page.tab ? iconBtn('back', t('Back'), () => go(name === 'route' ? routeBack() : ['recovery', 'sharing'].includes(name) ? 'settings' : 'trip'), 'round') : !page && name !== 'home' ? iconBtn('back', t('Back'), () => { location.hash = '#/'; }, 'round') : null;
+  const back = page && !page.tab ? iconBtn('back', t('Back'), () => go(name === 'route' ? 'plan' : ['recovery', 'sharing'].includes(name) ? 'settings' : 'trip'), 'round') : !page && name !== 'home' ? iconBtn('back', t('Back'), () => { location.hash = '#/'; }, 'round') : null;
   const first = name === 'trip' ? iconBtn('back', t('My trips'), () => { location.hash = '#/'; }, 'round') : back;
   const last = name === 'trip' ? iconBtn('more', t('Trip settings'), () => go('settings'), 'round') : name === 'home' ? iconBtn('tune', t('App settings'), () => { location.hash = '#/settings'; }, 'round') : name === 'money' ? iconBtn('tune', t('Trip settings'), () => go('settings'), 'round') : name === 'guide' && S.view.guideEdit ? btn(t('Done'), () => { S.view.guideEdit = false; S.render(); }, 'small') : null;
   const [left, right] = name === 'guide' && bare ? guideButtons() : [first, last];

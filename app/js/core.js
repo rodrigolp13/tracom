@@ -286,6 +286,26 @@ export function parsePlan(json) {
   }
   return out;
 }
+// A route saved on an activity: how to get there from the stop before it (`from`, `to`: place ids).
+// Kept small: at most about 400 points for the whole route, 5 decimals (about 1 m).
+const LEG_MODES = ['walk', 'bus', 'tram', 'metro', 'train', 'fast', 'ferry', 'cable', 'plane', 'other'];
+const color = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : '';
+export function cleanRoute(r) {
+  if (!r || typeof r !== 'object') return null;
+  const legs = (Array.isArray(r.legs) ? r.legs.slice(0, 40) : []).map(l => ({
+    mode: LEG_MODES.includes(l?.mode) ? l.mode : 'other', line: text(l?.line, 80), color: color(l?.color), textColor: color(l?.textColor), headsign: text(l?.headsign), agency: text(l?.agency),
+    from: text(l?.from), to: text(l?.to), tz: text(l?.tz, 60), start: iso(l?.start), end: iso(l?.end), stops: Number.isInteger(l?.stops) && l.stops >= 0 && l.stops < 1000 ? l.stops : 0,
+    coords: (Array.isArray(l?.coords) ? l.coords.slice(0, 2000) : []).filter(c => Array.isArray(c) && validPoint(c[1], c[0])).map(c => [c[0], c[1]]),
+  })).filter(l => l.start && l.end);
+  const from = text(r.from, 64).replace(/[^\w-]/g, ''), to = text(r.to, 64).replace(/[^\w-]/g, '');
+  if (!legs.length || !from || !to || !iso(r.start) || !iso(r.end)) return null;
+  return { from, to, start: r.start, end: r.end, duration: Number.isFinite(r.duration) && r.duration >= 0 ? Math.round(r.duration) : 0, transfers: Number.isInteger(r.transfers) && r.transfers >= 0 ? r.transfers : 0, legs };
+}
+export function compactRoute(it, from, to) {
+  const total = it.legs.reduce((n, l) => n + l.coords.length, 0), step = Math.max(1, Math.ceil(total / 400)), r5 = x => Math.round(x * 1e5) / 1e5;
+  const thin = c => c.filter((_, i) => i % step === 0 || i === c.length - 1).map(([x, y]) => [r5(x), r5(y)]);
+  return cleanRoute({ ...it, from, to, legs: it.legs.map(l => ({ ...l, coords: thin(l.coords) })) });
+}
 // A date and time on the destination's clock ("2027-01-10", "09:00", "Asia/Tokyo") -> that moment in UTC, as an ISO string
 export function zonedToUtc(day, time, tz) {
   const wall = Date.parse(`${day}T${time}:00Z`);
@@ -354,7 +374,7 @@ export function cleanTrip(raw) {
     };
   }, 20000);
   t.repayments = rows(raw.repayments, r => ({ date: date(r.date), from: id(r.from), to: id(r.to), amount: int(r.amount), skip: !int(r.amount) || !known.has(id(r.from)) || !known.has(id(r.to)) || id(r.from) === id(r.to) }));
-  t.plans = rows(raw.plans, p => ({ date: date(p.date), time: /^\d\d:\d\d$/.test(p.time) ? p.time : '', text: str(p.text, 2000), placeId: id(p.placeId), icon: KINDS.includes(p.icon) ? p.icon : 'other', skip: !date(p.date) }));
+  t.plans = rows(raw.plans, p => ({ date: date(p.date), time: /^\d\d:\d\d$/.test(p.time) ? p.time : '', text: str(p.text, 2000), placeId: id(p.placeId), icon: KINDS.includes(p.icon) ? p.icon : 'other', route: cleanRoute(p.route), skip: !date(p.date) }));
   t.bookings = rows(raw.bookings, b => ({
     title: str(b.title, 200), kind: pick(b.kind, ['stay', 'transport', 'activity', 'other']), status: pick(b.status, ['needed', 'booked', 'cancelled']),
     stageId: id(b.stageId), start: date(b.start), end: date(b.end), due: date(b.due), code: str(b.code, 120), notes: str(b.notes, 5000), placeId: id(b.placeId),

@@ -6,7 +6,6 @@ import { uid, totals, addDays, daysBetween, sortedStages, bookingIssue, travelle
 import { cover, ternShape } from './photos.js';
 import { shrinkPhoto } from './files.js';
 import { googleMaps } from './map.js';
-import { directionsBtn } from './nav.js';
 import { tripFiles, removeTrip } from './transfer.js';
 import { isSample, resetSample } from './sample.js';
 import { settingsCard, syncedPill, deleteShared } from './sharing.js';
@@ -167,7 +166,6 @@ function nextCard() {
     h('div.next-head', null, h('span', null, t('Next up')), h('span', null, countdown(p))),
     h('div.next-row', null, h('button.next-main', { type: 'button', onclick: () => { S.view.day = p.date; go('plan'); } },
       now && p.time ? h('strong', null, p.time) : badge(p.icon), h('span', null, h('b', null, title), under && h('small', null, under))),
-      place && directionsBtn(place, 'trip'),
       place && h('a.round-link', { href: googleMaps(place), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${t('Open in Google Maps')}: ${place.name}`, title: t('Open in Google Maps') }, icon('nav'))));
 }
 // keeps the countdown right while the page stays open

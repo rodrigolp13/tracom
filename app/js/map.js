@@ -5,7 +5,7 @@ import { S, go, update, tryUpdate, upsert, removeFrom, nameOf, stageOptions } fr
 import { uid, parsePoint, sortedStages, placeMatches } from './core.js';
 import { readMap } from './files.js';
 import { FILE_ERRORS } from './transfer.js';
-import { findAddress, addressCredit, directionsBtn } from './nav.js';
+import { findAddress, addressCredit } from './nav.js';
 
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 export const COLORS = ['#d63b2e', '#00798a', '#6b4fbb', '#b85c00', '#2e7d32', '#ad1457', '#1565c0', '#5d4037'];
@@ -163,7 +163,7 @@ function draw(l) {
   if (l.ready) {
     const set = (id, coords) => l.map.getSource(id).setData({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: coords } });
     set('imported', s.lines.map(x => x.coords));
-    set('day', s.route.length > 1 ? [s.route.map(p => [p.lng, p.lat])] : []);
+    set('day', s.dashes ?? (s.route.length > 1 ? [s.route.map(p => [p.lng, p.lat])] : []));
     // directions: one line per leg in its line's colour, walking dotted
     l.map.getSource('legs').setData({ type: 'FeatureCollection', features: (s.legs ?? []).map(x => ({ type: 'Feature', properties: { color: x.color, walk: x.walk }, geometry: { type: 'LineString', coordinates: x.coords } })) });
   }
@@ -222,7 +222,6 @@ export function placesPage() {
       h('button.text', { type: 'button', onclick: () => editPlace(p) }, h('b', null, h('i.dot', { style: { background: colorOf(trip, p) } }), p.name),
         h('small', null, [p.stageId && nameOf(trip.stages, p.stageId, t('Removed stage')), p.group].filter(Boolean).join(' · ')),
         bk.length > 0 && h('small.booked', null, icon('stay'), bk.map(b => b.title).join(', '))),
-      directionsBtn(p, 'places'),
       h('a.icon-btn.round', { href: googleMaps(p), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${t('Open in Google Maps')}: ${p.name}`, title: t('Open in Google Maps') }, icon('nav')))];
   });
   const none = h('p.muted', { hidden: true }, t('No place matches your search.'));

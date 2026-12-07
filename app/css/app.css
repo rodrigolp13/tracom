@@ -5,7 +5,7 @@
 }
 :root[data-theme="dark"] { color-scheme: dark; --bg: #0e1820; --card: #182733; --ink: #edf3f6; --soft: #a9b9c3; --line: #2d4050; --navy: #0b2639; --brand: #5cc4d0; --on-brand: #06232a; --red: #ff8f84; --warn: #ffc277; --warn-bg: #3a2b14; --tip-bg: #12343b; --paid: #1a98a6; --topay: #d0771a; --field: #101d27; --tint: 30%; --shadow: none; }
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
+[hidden], .row[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere; }
 h1, h2, h3, p { margin: 0 0 .5em; } h1 { font-size: 1.6rem; line-height: 1.2; } h2 { font-size: 1.05rem; line-height: 1.3; } h3 { font-size: 1.05rem; }
@@ -209,3 +209,10 @@ a.wide-link { display: flex; align-items: center; justify-content: center; gap: 
 .steps time { flex: none; width: 3.2em; font-weight: 600; font-variant-numeric: tabular-nums; }
 .step-dot { flex: none; width: 12px; height: 12px; margin-top: 5px; border-radius: 50%; background: var(--lc, var(--soft)); } .step-dot.m-walk { background: none; border: 2px dotted var(--soft); }
 .found .row { text-align: left; background: none; } .found .row .icon { flex: none; color: var(--coral); }
+/* 1.5.1: the way between two stops in Plan */
+.timeline li.way { margin: -4px 0 6px; } .timeline .way-line { flex: none; width: 26px; }
+.way-btn { display: flex !important; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px dashed var(--soft); border-radius: 12px; background: none; color: var(--brand); text-align: left; font-size: .88rem; }
+.way-btn.saved { border-style: solid; border-color: var(--line); background: var(--card); color: var(--ink); } .way-btn.saved small { margin: 0; } .way-btn .legs { margin: 4px 0 0; } .way-btn .icon { flex: none; }
+.saved-note { display: flex; align-items: center; gap: 8px; color: var(--brand); font-weight: 600; } .saved-note .icon { flex: none; }
+button.icon-label { display: flex; align-items: center; justify-content: center; gap: 8px; } button.icon-label .icon { flex: none; }
+.timeline li:has(+ .way)::after { height: calc(50% + 6px); } .timeline li.way::after { top: 0; height: calc(100% + 36px); }   /* down to the next stop, whose circle covers the end */

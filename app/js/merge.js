@@ -11,7 +11,8 @@
 // edits), or { versions } this phone found. Everything else to send is the difference between base and the trip.
 import { cleanTrip, photoIds, travellerInUse, SHARED } from './core.js';
 
-export const FORMAT = 1;
+// 2 (TRACOM 1.5): places have an address, bookings a place, activities a saved route. Older phones pause and ask to update.
+export const FORMAT = 2;
 export const LISTS = ['currencies', 'units', 'travellers', 'categories', 'stages', 'places', 'lines', 'expenses', 'repayments', 'plans', 'bookings', 'checklist', 'guide'];
 const DETAILS = ['name', 'destination', 'start', 'end', 'lang', 'currency', 'budget', 'cover'];
 // Fields that change together (4.1). Any other field is on its own.
@@ -22,7 +23,9 @@ const LINKED = {
   stages: [['start', 'end']], bookings: [['start', 'end']], places: [['lat', 'lng']], plans: [['date', 'time']], currencies: [['code', 'rate']],
 };
 
-const canon = v => JSON.stringify(v ?? null, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(y => [y, x[y]])) : x);
+// Fields added in 1.5 count as equal to their empty value when missing, so items saved by 1.4 don't all look edited.
+const ADDED = { address: '', placeId: '', route: null };
+const canon = v => JSON.stringify(v ?? null, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).filter(y => !(y in ADDED && x[y] === ADDED[y])).sort().map(y => [y, x[y]])) : x);
 export const same = (a, b) => canon(a) === canon(b);
 const listOf = key => key.split('/')[0];
 const setItem = (items, key, value) => { if (value == null) items.delete(key); else items.set(key, value); };
@@ -167,6 +170,7 @@ export function receive(state, trip, pull, me, now = Date.now()) {
     const c = clean ? split(clean) : new Map(), all = split(t);
     return { state, trip, status: 'bad', failed: clean ? [...new Set([...all.keys(), ...c.keys()])].filter(k => !same(all.get(k), c.get(k))) : ['trip'] };
   }
+  t = clean;   // fills fields an older version left out
   const lastSeq = Math.max(pull.gen !== state.gen ? 0 : state.lastSeq, ...pull.entries.map(e => e.seq));
   return { state: { gen: pull.gen, lastSeq, base, forced }, trip: t, status };
 }

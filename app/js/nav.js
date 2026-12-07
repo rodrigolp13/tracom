@@ -1,9 +1,9 @@
 // Address search (GSI for Japanese addresses, Nominatim for everything else) and public-transport directions (Transitous).
 // These services are free and run on goodwill: one request per tap, never while typing.
-import { h, btn, icon, iconBtn } from './ui.js';
+import { h, btn, icon, toast } from './ui.js';
 import { t, getLang, locale } from './i18n.js';
-import { S, go, today, nowTime, nameOf } from './state.js';
-import { hasJapanese, parseGsi, parseNominatim, parsePlan, zonedToUtc, isDate } from './core.js';
+import { S, go, tryUpdate, today, nowTime, nameOf, fmtDate, longDate } from './state.js';
+import { hasJapanese, parseGsi, parseNominatim, parsePlan, zonedToUtc, isDate, plansOn, compactRoute } from './core.js';
 import { mapBox } from './map.js';
 
 const GSI = 'https://msearch.gsi.go.jp/address-search/AddressSearch?q=';
@@ -32,28 +32,28 @@ const MODE_LABEL = () => ({ walk: t('Walk'), bus: t('Bus'), tram: t('Tram'), met
 const MODE_ICON = { walk: 'walk', bus: 'bus', tram: 'train', metro: 'train', train: 'train', fast: 'train', ferry: 'ferry', cable: 'cable', plane: 'flight', other: 'nav' };
 export const googleDirections = (from, to) => `https://www.google.com/maps/dir/?api=1${from ? `&origin=${from.lat},${from.lng}` : ''}&destination=${to.lat},${to.lng}&travelmode=transit`;
 
-// The stay booked for the stage of `place` (or for today's stage) is the usual starting point.
-function hotelFor(trip, place) {
-  const stays = trip.bookings.filter(b => b.kind === 'stay' && b.status !== 'cancelled' && b.placeId && b.placeId !== place?.id && trip.places.some(p => p.id === b.placeId));
-  const day = today(), stageNow = trip.stages.find(s => s.start <= day && day <= s.end)?.id;
-  return (stays.find(b => place?.stageId && b.stageId === place.stageId) ?? stays.find(b => stageNow && b.stageId === stageNow) ?? null)?.placeId ?? '';
-}
-// Opens Directions to a place of the open trip; back returns to `from` (a page name).
-export function openDirections(placeId, back = 'places') {
-  const trip = S.trip, to = trip.places.find(p => p.id === placeId);
-  const day = trip.start <= today() && today() <= trip.end ? today() : S.view.day && isDate(S.view.day) ? S.view.day : trip.start;
-  S.view.route = { to: placeId, from: hotelFor(trip, to) || 'here', when: 'now', day, time: nowTime(), results: null, chosen: 0, error: '', busy: false, back };
+// Directions are planned in Plan: between two places that are on the plan. `stops`: a day's activities that have a place, in order.
+export const stopsOn = (trip, day) => plansOn(trip, day).filter(p => trip.places.some(x => x.id === p.placeId));
+// A saved route still fits when it joins the same two places as the stops it sits between.
+export const routeFits = (prev, p) => !!(p.route && prev && p.route.from === prev.placeId && p.route.to === p.placeId);
+// Opens Directions. o: { day, from, to (place ids), plan: the activity whose way there is planned (optional) }
+export function openDirections(o) {
+  const trip = S.trip, stops = stopsOn(trip, o.day), p = trip.plans.find(x => x.id === o.plan), prev = p && stops[stops.findIndex(x => x.id === p.id) - 1];
+  const saved = p && routeFits(prev, p) ? p.route : null;
+  const when = p?.time ? ['by', p.time] : prev?.time ? ['at', prev.time] : o.day === today() ? ['now', nowTime()] : ['at', '09:00'];
+  S.view.route = { day: o.day, from: o.from ?? '', to: o.to ?? '', when: when[0], time: when[1], results: saved ? [saved] : null, saved: !!saved, chosen: 0, error: '', busy: false };
   go('route');
 }
 const clock = (iso, tz) => new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', ...(tz && { timeZone: tz }) }).format(Date.parse(iso));
 const minutes = s => { const m = Math.max(1, Math.round(s / 60)), hh = Math.floor(m / 60); return hh ? `${hh} h ${m % 60} min` : `${m} min`; };
 const here = () => new Promise((ok, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude }), no, { timeout: 15000, enableHighAccuracy: true }) : no(new Error('no location')));
 const tzCache = new Map();   // trip id -> the destination's time zone, learned from the first answer
+const zoneOf = (trip, it) => it?.legs.find(l => l.tz)?.tz || tzCache.get(trip.id) || undefined;
 
 async function search() {
   const r = S.view.route, trip = S.trip, to = trip.places.find(p => p.id === r.to);
   if (!to || r.busy) return;
-  Object.assign(r, { busy: true, error: '', results: null });
+  Object.assign(r, { busy: true, error: '', results: null, saved: false });
   S.render();
   try {
     let from;
@@ -61,7 +61,7 @@ async function search() {
     else from = trip.places.find(p => p.id === r.from);
     if (!from) throw Object.assign(new Error('from'), { userMessage: t('Choose where you start.') });
     r.fromPoint = { lat: from.lat, lng: from.lng };
-    const ask = time => getJson(`${TRANSITOUS}?fromPlace=${from.lat},${from.lng}&toPlace=${to.lat},${to.lng}${time ? '&time=' + time : ''}`);
+    const ask = time => getJson(`${TRANSITOUS}?fromPlace=${from.lat},${from.lng}&toPlace=${to.lat},${to.lng}${time ? '&time=' + time : ''}${time && r.when === 'by' ? '&arriveBy=true' : ''}`);
     let json;
     if (r.when === 'now') json = await ask('');
     else {
@@ -102,39 +102,59 @@ function steps(it, tz) {
   }));
 }
 
+// Chips for a route (in the list of routes and in Plan)
+export const routeChips = it => h('span.legs', null, it.legs.map((l, k) => [k > 0 && h('span.sep', { 'aria-hidden': 'true' }, '›'), legLine(l)]));
+export const routeLabel = (trip, it) => { const tz = zoneOf(trip, it); return `${clock(it.start, tz)} – ${clock(it.end, tz)} · ${minutes(it.duration)}`; };
+const changes = x => x.legs.every(l => l.mode === 'walk') ? t('On foot') : x.transfers === 0 ? t('No changes') : x.transfers === 1 ? t('1 change') : t('{n} changes', { n: x.transfers });
+
 export function routePage() {
-  const trip = S.trip, r = S.view.route, to = r && trip.places.find(p => p.id === r.to);
-  if (!to) return [h('section.card', null, h('p.muted', null, t('This place was deleted.'))), btn(t('Places'), () => go('places'), 'wide')];
-  const places = [...trip.places].filter(p => p.id !== to.id).sort((a, b) => a.name.localeCompare(b.name));
-  const from = h('select', { onchange: e => { r.from = e.target.value; r.results = null; S.render(); } },
-    h('option', { value: 'here' }, t('My location')), places.map(p => h('option', { value: p.id }, p.name)));
-  from.value = r.from;
-  const it = r.results?.[r.chosen], tz = it?.legs.find(l => l.tz)?.tz || tzCache.get(trip.id) || undefined;
+  const trip = S.trip, r = S.view.route;
+  if (!r) return [h('p.muted', null, t('Nothing planned.'))];
+  const day = r.day, stops = stopsOn(trip, day);
+  // the places on the plan: this day's stops first, in order, then the other days'
+  const others = trip.plans.filter(p => p.date !== day && trip.places.some(x => x.id === p.placeId)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const seen = new Set(), options = [];
+  for (const [p, label] of [...stops.map((p, i) => [p, `${i + 1}. ${nameOf(trip.places, p.placeId)}`]), ...others.map(p => [p, `${nameOf(trip.places, p.placeId)} · ${fmtDate(p.date)}`])])
+    if (!seen.has(p.placeId)) { seen.add(p.placeId); options.push([p.placeId, label]); }
+  const pick = (key, label, extra = []) => {
+    const el = h('select', { 'aria-label': label, onchange: e => { r[key] = e.target.value; Object.assign(r, { results: null, saved: false, fromPoint: null, error: '' }); S.render(); } },
+      h('option', { value: '' }, t('Choose a place on the plan')), extra.map(([v, l]) => h('option', { value: v }, l)), options.map(([v, l]) => h('option', { value: v }, l)));
+    el.value = r[key];
+    return h('label.field', null, h('span.label', null, label), el);
+  };
+  const to = trip.places.find(p => p.id === r.to);
+  const it = r.results?.[r.chosen], tz = zoneOf(trip, it);
+  // the activity this route leads to: the stop at `to` right after the stop at `from`
+  const target = r.from !== 'here' && stops.find((p, i) => i > 0 && p.placeId === r.to && stops[i - 1].placeId === r.from);
+  const save = () => tryUpdate(x => { const p = x.plans.find(y => y.id === target.id); if (p) p.route = compactRoute(it, r.from, r.to); }).then(ok => { if (ok) { toast(t('Directions saved to the plan.')); S.view.day = day; go('plan'); } });
+  const unsave = () => tryUpdate(x => { const p = x.plans.find(y => y.id === target.id); if (p) p.route = null; }).then(ok => { if (ok) { r.saved = false; r.results = null; S.render(); } });
   const legs = it ? it.legs.filter(l => l.coords.length > 1).map(l => ({ coords: l.coords, color: l.mode === 'walk' ? '#5f6b73' : l.color || '#12324a', walk: l.mode === 'walk' })) : [];
-  const start = r.fromPoint && it ? [{ id: '__from', name: r.from === 'here' ? t('My location') : nameOf(trip.places, r.from), lat: r.fromPoint.lat, lng: r.fromPoint.lng }] : [];
+  const fromPlace = trip.places.find(p => p.id === r.from), fromAt = r.from === 'here' ? r.fromPoint : fromPlace;
+  const start = it && fromAt ? [{ id: '__from', name: fromPlace?.name ?? t('My location'), lat: fromAt.lat, lng: fromAt.lng }] : [];
   const note = h('p.muted.small');
   return [
-    h('div.route-head', null, h('div.route-to', null, icon('pin'), h('span.grow', null, h('small', null, t('To')), h('b', null, to.name)))),
-    h('label.field', null, h('span.label', null, t('From')), from),
-    h('div.tabs', { role: 'group', 'aria-label': t('When') }, [['now', t('Leave now')], ['at', t('Leave at')]].map(([v, label]) =>
-      h('button', { type: 'button', 'aria-pressed': String(r.when === v), onclick: () => { r.when = v; r.results = null; S.render(); } }, label))),
-    r.when === 'at' && h('div.two', null,
-      h('label.field', null, h('span.label', null, t('Date')), h('input', { type: 'date', value: r.day, onchange: e => { r.day = e.target.value; r.results = null; } })),
-      h('label.field', null, h('span.label', null, t('Time')), h('input', { type: 'time', value: r.time, onchange: e => { r.time = e.target.value.slice(0, 5); r.results = null; } }))),
-    r.when === 'at' && h('p.muted.small', null, t('Times are on the local clock at the destination.')),
-    btn(r.busy ? t('Searching…') : t('Find routes'), search, 'primary.wide'),
+    !options.length && h('section.card', null, h('p.muted', null, t('Add places to the plan first: directions join the places you plan to visit.'))),
+    h('p.muted.small', null, longDate(day)),
+    pick('from', t('From'), [['here', t('My location')]]), pick('to', t('To')),
+    h('div.tabs', { role: 'group', 'aria-label': t('When') }, [['now', t('Leave now')], ['at', t('Leave at')], ['by', t('Arrive by')]].map(([v, label]) =>
+      h('button', { type: 'button', 'aria-pressed': String(r.when === v), onclick: () => { r.when = v; r.results = null; r.saved = false; S.render(); } }, label))),
+    r.when !== 'now' && h('div.two', null,
+      h('label.field', null, h('span.label', null, t('Date')), h('input', { type: 'date', value: r.day, onchange: e => { if (isDate(e.target.value)) { r.day = e.target.value; r.results = null; r.saved = false; S.render(); } } })),
+      h('label.field', null, h('span.label', null, t('Time')), h('input', { type: 'time', value: r.time, onchange: e => { r.time = e.target.value.slice(0, 5); r.results = null; r.saved = false; } }))),
+    r.when !== 'now' && h('p.muted.small', null, t('Times are on the local clock at the destination.')),
+    r.saved ? h('p.saved-note', null, icon('check'), t('Saved in the plan. Find routes again to change it.')) : null,
+    btn(r.busy ? t('Searching…') : t('Find routes'), () => { if (!r.from || !r.to) { r.error = t('Choose where you start and where you go.'); S.render(); } else if (r.from === r.to) { r.error = t('Choose two different places.'); S.render(); } else search(); }, 'primary.wide'),
     r.error && h('p.error', { role: 'alert' }, r.error),
     r.results && !r.results.length && h('p.muted', null, t('No public-transport route was found. A point far from any street, such as a mountain path, can cause this. Try a point nearby, another time, or Google Maps.')),
-    it && mapBox({ key: trip.id + 'route' + r.chosen + it.start, trip, places: [...start, to], labels: new Map(), route: [], lines: [], legs, note, hint: '', onTap: () => {} }, 'inline'),
+    it && to && mapBox({ key: trip.id + 'route' + r.chosen + it.start, trip, places: [...start, to], labels: new Map(), route: [], lines: [], legs, note, hint: '', onTap: () => {} }, 'inline'),
     it && note,
     r.results?.length > 0 && h('section.card.list', { 'aria-label': t('Routes') }, r.results.map((x, i) => h('button.row.route-option', { type: 'button', 'aria-pressed': String(i === r.chosen), onclick: () => { r.chosen = i; S.render(); } },
-      h('span.grow', null, h('b', null, `${clock(x.start, tz)} – ${clock(x.end, tz)} · ${minutes(x.duration)}`),
-        h('span.legs', null, x.legs.map((l, k) => [k > 0 && h('span.sep', { 'aria-hidden': 'true' }, '›'), legLine(l)])),
-        h('small', null, x.legs.every(l => l.mode === 'walk') ? t('On foot') : x.transfers === 0 ? t('No changes') : x.transfers === 1 ? t('1 change') : t('{n} changes', { n: x.transfers })))))),
+      h('span.grow', null, h('b', null, routeLabel(trip, x)), routeChips(x), h('small', null, changes(x)))))),
+    it && !r.saved && target && btn([icon('check'), t('Save to the plan')], save, 'primary.wide.icon-label'),
+    it && !r.saved && !target && r.from !== 'here' && h('p.muted.small', null, t('Only directions between two stops that follow each other on a day can be saved to the plan.')),
+    r.saved && target && btn(t('Remove from the plan'), unsave, 'small'),
     it && h('section.card', null, h('h2', null, t('Step by step')), steps(it, tz)),
-    h('a.btn.wide-link', { href: googleDirections(r.fromPoint ?? (r.from !== 'here' && trip.places.find(p => p.id === r.from)), to), target: '_blank', rel: 'noopener noreferrer' }, icon('nav'), t('Open in Google Maps')),
+    to && h('a.btn.wide-link', { href: googleDirections(fromAt, to), target: '_blank', rel: 'noopener noreferrer' }, icon('nav'), t('Open in Google Maps')),
     h('p.muted.small.credit', null, t('Routes: '), h('a', { href: SOURCES, target: '_blank', rel: 'noopener noreferrer' }, 'Transitous'), t(' and its data sources, © OpenStreetMap contributors. Check times on the day.')),
   ];
 }
-export const routeBack = () => S.view.route?.back ?? 'places';
-export const directionsBtn = (place, back) => iconBtn('route', `${t('Directions')}: ${place.name}`, () => openDirections(place.id, back), 'round');

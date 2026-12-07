@@ -1,5 +1,5 @@
 // Saves the whole app for offline use. Change VERSION on every release so people get the update.
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 const CACHE = 'travelcompanion-' + VERSION;
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
