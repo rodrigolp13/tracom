@@ -33,7 +33,7 @@ const MODE_ICON = { walk: 'walk', bus: 'bus', tram: 'train', metro: 'train', tra
 export const googleDirections = (from, to) => `https://www.google.com/maps/dir/?api=1${from ? `&origin=${from.lat},${from.lng}` : ''}&destination=${to.lat},${to.lng}&travelmode=transit`;
 
 // Directions are planned in Plan: between two places that are on the plan. `stops`: a day's activities that have a place, in order.
-export const stopsOn = (trip, day) => plansOn(trip, day).filter(p => trip.places.some(x => x.id === p.placeId));
+export const stopsOn = (trip, day) => plansOn(trip, day).filter(p => p.time && trip.places.some(x => x.id === p.placeId));   // untimed activities are options, not stops
 // A saved route still fits when it joins the same two places as the stops it sits between.
 export const routeFits = (prev, p) => !!(p.route && prev && p.route.from === prev.placeId && p.route.to === p.placeId);
 // Opens Directions. o: { day, from, to (place ids), plan: the activity whose way there is planned (optional) }

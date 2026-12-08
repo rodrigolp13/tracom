@@ -23,7 +23,7 @@ export function editPlan(p, date = currentDay()) {
     { name: 'text', label: t('What to do'), type: 'textarea', rows: 2, value: p?.text },
     { name: 'icon', label: t('Type'), type: 'kinds', value: p?.icon ?? 'see' },
     { name: 'date', label: t('Date'), type: 'date', required: true, value: p?.date ?? date },
-    { name: 'time', label: t('Time'), type: 'time', value: p?.time },
+    { name: 'time', label: t('Time'), type: 'time', value: p?.time, hint: t('Leave it empty for an option, if there’s time.') },
     { name: 'placeId', label: t('Place'), type: 'select', value: p?.placeId, options: placeOptions(),   // the activity takes the place's type
       onchange: (id, sets) => { const k = S.trip.places.find(x => x.id === id)?.icon; if (k) sets.get('icon')(k); } },
   ], async v => (!v.text && !v.placeId ? t('Write what to do or choose a place.') : dateError(v.date)) || void await update(x => upsert(x.plans, { id: p?.id ?? uid(), date: v.date, time: v.time.slice(0, 5), text: v.text, placeId: v.placeId, icon: v.icon,
@@ -67,7 +67,7 @@ function editItem(c) {
 }
 
 export function planPage() {
-  const trip = S.trip, day = currentDay(), items = plansOn(trip, day), stage = stageOn(trip, day), stray = strayPlans(trip);
+  const trip = S.trip, day = currentDay(), all = plansOn(trip, day), items = all.filter(p => p.time), extras = all.filter(p => !p.time), stage = stageOn(trip, day), stray = strayPlans(trip);
   const next = nextUp(trip, today(), nowTime()), nextId = next?.date === today() ? next.id : '';
   const placeOf = p => trip.places.find(x => x.id === p.placeId);
   // stops with a place are numbered; a place visited twice shows both numbers on one pin
@@ -94,7 +94,8 @@ export function planPage() {
         fits ? [h('span.grow', null, h('small', null, routeLabel(trip, p.route)), routeChips(p.route))] : [icon('route'), h('span.grow', null, t('Directions from {a} to {b}', { a: numbers.get(prev.id), b: numbers.get(p.id) }))]));
   };
   const inStage = trip.places.filter(p => stage && p.stageId === stage.id);
-  const places = route.length ? [...new Set(route)] : inStage.length ? inStage : trip.places;
+  const marked = [...new Set([...route, ...extras.map(placeOf).filter(Boolean)])];   // options keep an unnumbered pin
+  const places = marked.length ? marked : inStage.length ? inStage : trip.places;
   const note = h('p.muted.small');
   const strip = h('div.dates', { role: 'group', 'aria-label': t('Days') }, tripDays(trip).map(d => h('button' + (d === today() ? '.today' : ''), {
     type: 'button', 'aria-pressed': String(d === day), 'aria-label': longDate(d), onclick: () => { S.view.day = d; S.render(); },
@@ -111,9 +112,13 @@ export function planPage() {
       stray.length > 0 && h('section.card.alert', null, h('h2', null, icon('warn'), t('Outside the trip dates')), stray.map(p => h('button.row', { type: 'button', onclick: () => editPlan(p) }, badge(p.icon), h('span.grow', null, h('b.pre', null, planText(trip, p)), h('small', null, longDate(p.date)))))),
       items.length ? h('ol.timeline', null, items.map(p => {
         const [title, sub] = planLines(trip, p), under = [p.id === nextId && t('Next up'), sub].filter(Boolean).join(' · '), k = stops.indexOf(p);
-        return [k > 0 && way(stops[k - 1], p), h('li' + (p.id === nextId ? '.current' : ''), null, h('time', null, p.time || '–'), h('span.stop' + (numbers.has(p.id) ? '' : '.none'), null, numbers.get(p.id) && String(numbers.get(p.id))),
+        return [k > 0 && way(stops[k - 1], p), h('li' + (p.id === nextId ? '.current' : ''), null, h('time', null, p.time), h('span.stop' + (numbers.has(p.id) ? '' : '.none'), null, numbers.get(p.id) && String(numbers.get(p.id))),
           h('button.card', { type: 'button', onclick: () => editPlan(p) }, badge(p.icon), h('span.grow', null, h('b.pre', null, title), under && h('small.pre', null, under))))];
-      })) : h('p.muted.empty-day', null, t('Nothing planned.')),
+      })) : !extras.length && h('p.muted.empty-day', null, t('Nothing planned.')),
+      extras.length > 0 && h('section.card.maybe', null, h('h2', null, t('If there’s time')), extras.map(p => {
+        const [title, sub] = planLines(trip, p);
+        return h('button.row', { type: 'button', onclick: () => editPlan(p) }, badge(p.icon), h('span.grow', null, h('b.pre', null, title), sub && h('small.pre', null, sub)));
+      })),
       btn('+ ' + t('Add to this day'), () => editPlan(null, day), 'wide'),
       btn([icon('route'), t('Directions')], () => { S.view.day = day; openDirections({ day, from: stops[0]?.placeId, to: stops[1]?.placeId }); }, 'wide.icon-label'), note),
   ];

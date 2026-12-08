@@ -179,10 +179,10 @@ export const plansOn = (trip, date) => trip.plans.filter(p => p.date === date)
   .map((p, i) => [p, i]).sort((a, b) => (a[0].time || '99').localeCompare(b[0].time || '99') || a[1] - b[1]).map(x => x[0]);
 export const strayPlans = trip => trip.plans.filter(p => p.date < trip.start || p.date > trip.end);
 
-// The first activity that hasn't started yet. Activities without a time count until the day ends.
+// The first activity that hasn't started yet. Activities without a time are options ("if there's time"), never next.
 export function nextUp(trip, day, time) {
   for (const d of [...new Set(trip.plans.map(p => p.date))].filter(d => d >= day && d >= trip.start && d <= trip.end).sort()) {
-    const p = plansOn(trip, d).find(p => d > day || !p.time || p.time >= time);
+    const p = plansOn(trip, d).find(p => p.time && (d > day || p.time >= time));
     if (p) return p;
   }
   return null;
