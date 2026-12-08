@@ -56,7 +56,7 @@ export function choices(options, value, cls, label) {
   const name = 'choice' + radioId++;
   const el = h('div.' + cls, { role: 'radiogroup', 'aria-label': label }, options.map(([v, text, kind]) =>
     h('label', null, h('input', { type: 'radio', name, value: v, checked: v === value }), h('span', null, kind && badge(kind), text))));
-  return { el, get: () => el.querySelector('input:checked')?.value ?? '' };
+  return { el, get: () => el.querySelector('input:checked')?.value ?? '', set: v => { const r = el.querySelector(`input[value="${v}"]`); if (r) r.checked = true; } };
 }
 
 let toastTimer;
@@ -113,10 +113,11 @@ export function editor(title, kids, save, onDelete, cls = '') {
 // One labelled field; `name` lets tests find it.
 export const field = (name, label, el, hint, cls = '') => h((el.matches('input, select, textarea') ? 'label' : 'div') + '.field' + cls, { 'data-name': name }, h('span.label', null, label), el, hint && h('small', null, hint));
 
-// fields: { name, label, type, value, options, required, hint }
+// fields: { name, label, type, value, options, required, hint, onchange }
+// onchange(value, sets) runs when a select changes; sets.get(name)(value) changes another kinds field.
 // onSave(values) returns an error message, or nothing when saved.
 export function form(title, fields, onSave, onDelete) {
-  const inputs = new Map();
+  const inputs = new Map(), sets = new Map();
   const els = fields.map(f => {
     let el, get;
     if (f.type === 'select') {
@@ -124,7 +125,8 @@ export function form(title, fields, onSave, onDelete) {
       el.value = f.value ?? f.options[0]?.[0] ?? '';
       if (el.selectedIndex < 0) el.selectedIndex = 0;
       get = () => el.value;
-    } else if (f.type === 'kinds') ({ el, get } = choices(KINDS.map(k => [k, kindLabel(k), k]), f.value ?? 'other', 'chips', f.label));
+      if (f.onchange) el.addEventListener('change', () => f.onchange(el.value, sets));
+    } else if (f.type === 'kinds') { let set; ({ el, get, set } = choices(KINDS.map(k => [k, kindLabel(k), k]), f.value ?? 'other', 'chips', f.label)); sets.set(f.name, set); }
     else if (f.type === 'group') {   // the groups already in use, or a new one typed in
       const NEW = '\u0001new';
       const sel = h('select', { 'aria-label': f.label }, f.options.map(([v, label]) => h('option', { value: v }, label)), h('option', { value: NEW }, t('New group…')));

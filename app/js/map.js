@@ -1,5 +1,5 @@
 // Online map, offline sketch, and the Places page.
-import { h, svg, btn, icon, form, field, showDialog, confirmDelete, toast } from './ui.js';
+import { h, svg, btn, icon, badge, form, field, showDialog, confirmDelete, toast } from './ui.js';
 import { t } from './i18n.js';
 import { S, go, update, tryUpdate, upsert, removeFrom, nameOf, stageOptions } from './state.js';
 import { uid, parsePoint, sortedStages, placeMatches } from './core.js';
@@ -16,6 +16,7 @@ export const googleMaps = p => `https://www.google.com/maps/search/?api=1&query=
 export function editPlace(p, point, day, found) {
   form(t('Place'), [
     { name: 'name', label: t('Name'), required: true, max: 200, value: p?.name ?? found?.name },
+    { name: 'icon', label: t('Type'), type: 'kinds', value: p?.icon || 'see' },
     { name: 'address', label: t('Address'), max: 300, value: p?.address ?? found?.address },
     { name: 'point', label: t('Coordinates or Google Maps link'), required: true, value: p ? `${p.lat}, ${p.lng}` : point ? `${point.lat.toFixed(6)}, ${point.lng.toFixed(6)}` : '', hint: t('For example 35.68, 139.76. Short links (maps.app.goo.gl) don’t contain coordinates; open one and copy the full link.') },
     ...(day && !p ? [{ name: 'add', label: t('Add to this day'), type: 'checkbox', value: true }] : []),
@@ -25,8 +26,8 @@ export function editPlace(p, point, day, found) {
     const at = parsePoint(v.point), id = p?.id ?? uid();
     if (!at) return t('No coordinates found there.');
     await update(x => {
-      upsert(x.places, { group: '', ...p, id, name: v.name, address: v.address, ...at, stageId: v.stageId, notes: v.notes });
-      if (v.add) x.plans.push({ id: uid(), date: day, time: '', text: v.name, placeId: id, icon: 'see' });
+      upsert(x.places, { group: '', ...p, id, name: v.name, icon: v.icon, address: v.address, ...at, stageId: v.stageId, notes: v.notes });
+      if (v.add) x.plans.push({ id: uid(), date: day, time: '', text: '', placeId: id, icon: v.icon });
     });
   }, p && (async () => {
     if (!await confirmDelete(p.name)) return false;
@@ -218,7 +219,7 @@ export function placesPage() {
   // the search hides rows as you type, without redrawing the page (the box keeps its focus)
   const rows = places.map(p => {
     const bk = booked(p);
-    return [p, h('div.row', null,
+    return [p, h('div.row', null, p.icon && badge(p.icon),
       h('button.text', { type: 'button', onclick: () => editPlace(p) }, h('b', null, h('i.dot', { style: { background: colorOf(trip, p) } }), p.name),
         h('small', null, [p.stageId && nameOf(trip.stages, p.stageId, t('Removed stage')), p.group].filter(Boolean).join(' · ')),
         bk.length > 0 && h('small.booked', null, icon('stay'), bk.map(b => b.title).join(', '))),

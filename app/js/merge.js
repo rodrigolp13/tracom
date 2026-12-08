@@ -12,7 +12,7 @@
 import { cleanTrip, photoIds, travellerInUse, SHARED } from './core.js';
 
 // 2 (TRACOM 1.5): places have an address, bookings a place, activities a saved route. Older phones pause and ask to update.
-export const FORMAT = 2;
+export const FORMAT = 3;
 export const LISTS = ['currencies', 'units', 'travellers', 'categories', 'stages', 'places', 'lines', 'expenses', 'repayments', 'plans', 'bookings', 'checklist', 'guide'];
 const DETAILS = ['name', 'destination', 'start', 'end', 'lang', 'currency', 'budget', 'cover'];
 // Fields that change together (4.1). Any other field is on its own.
@@ -24,7 +24,7 @@ const LINKED = {
 };
 
 // Fields added in 1.5 count as equal to their empty value when missing, so items saved by 1.4 don't all look edited.
-const ADDED = { address: '', placeId: '', route: null };
+const ADDED = { address: '', placeId: '', route: null, icon: '' };
 const canon = v => JSON.stringify(v ?? null, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).filter(y => !(y in ADDED && x[y] === ADDED[y])).sort().map(y => [y, x[y]])) : x);
 export const same = (a, b) => canon(a) === canon(b);
 const listOf = key => key.split('/')[0];

@@ -353,7 +353,7 @@ export function cleanTrip(raw) {
   const known = new Set(t.travellers.map(p => p.id));
   t.categories = rows(raw.categories, c => ({ name: str(c.name, 80), icon: KINDS.includes(c.icon) ? c.icon : guessKind(str(c.name, 80)), skip: !str(c.name) }), 100);
   t.stages = rows(raw.stages, s => ({ name: str(s.name, 120), start: date(s.start), end: date(s.end), skip: !date(s.start) || !date(s.end) || s.end < s.start }), 200);
-  t.places = rows(raw.places, p => ({ name: str(p.name, 200), lat: p.lat, lng: p.lng, stageId: id(p.stageId), group: str(p.group, 120), notes: str(p.notes, 5000), address: str(p.address, 300), skip: !validPoint(p.lat, p.lng) }));
+  t.places = rows(raw.places, p => ({ name: str(p.name, 200), lat: p.lat, lng: p.lng, stageId: id(p.stageId), group: str(p.group, 120), notes: str(p.notes, 5000), address: str(p.address, 300), icon: KINDS.includes(p.icon) ? p.icon : '', skip: !validPoint(p.lat, p.lng) }));
   t.lines = rows(raw.lines, l => {
     const coords = (Array.isArray(l.coords) ? l.coords : []).slice(0, 20000).filter(c => Array.isArray(c) && validPoint(c[1], c[0])).map(c => [c[0], c[1]]);
     return { name: str(l.name, 200), coords, skip: coords.length < 2 };

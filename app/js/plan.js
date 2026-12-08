@@ -1,7 +1,7 @@
 // Plan (map and day timeline), bookings and checklist.
 import { h, btn, icon, iconBtn, badge, form, confirmDelete, toast } from './ui.js';
 import { t } from './i18n.js';
-import { S, go, update, tryUpdate, upsert, removeFrom, fmtDate, fmtRange, longDate, today, nowTime, dateError, nameOf, stageOptions, planLines } from './state.js';
+import { S, go, update, tryUpdate, upsert, removeFrom, fmtDate, fmtRange, longDate, today, nowTime, dateError, nameOf, stageOptions, planLines, planText } from './state.js';
 import { uid, tripDays, stageOn, plansOn, strayPlans, bookingIssue, nextUp } from './core.js';
 import { ISSUES, dueText } from './overview.js';
 import { mapBox, editPlace, locate } from './map.js';
@@ -20,13 +20,14 @@ export function currentDay() {
 }
 export function editPlan(p, date = currentDay()) {
   form(t('Activity'), [
-    { name: 'text', label: t('What to do'), type: 'textarea', rows: 2, required: true, value: p?.text },
+    { name: 'text', label: t('What to do'), type: 'textarea', rows: 2, value: p?.text },
     { name: 'icon', label: t('Type'), type: 'kinds', value: p?.icon ?? 'see' },
     { name: 'date', label: t('Date'), type: 'date', required: true, value: p?.date ?? date },
     { name: 'time', label: t('Time'), type: 'time', value: p?.time },
-    { name: 'placeId', label: t('Place'), type: 'select', value: p?.placeId, options: placeOptions() },
-  ], async v => dateError(v.date) || void await update(x => upsert(x.plans, { id: p?.id ?? uid(), date: v.date, time: v.time.slice(0, 5), text: v.text, placeId: v.placeId, icon: v.icon,
-    route: p && p.placeId === v.placeId && p.date === v.date ? p.route : null })), remove('plans', p, p?.text));   // a saved route only fits the same place and day
+    { name: 'placeId', label: t('Place'), type: 'select', value: p?.placeId, options: placeOptions(),   // the activity takes the place's type
+      onchange: (id, sets) => { const k = S.trip.places.find(x => x.id === id)?.icon; if (k) sets.get('icon')(k); } },
+  ], async v => (!v.text && !v.placeId ? t('Write what to do or choose a place.') : dateError(v.date)) || void await update(x => upsert(x.plans, { id: p?.id ?? uid(), date: v.date, time: v.time.slice(0, 5), text: v.text, placeId: v.placeId, icon: v.icon,
+    route: p && p.placeId === v.placeId && p.date === v.date ? p.route : null })), remove('plans', p, p && planText(S.trip, p)));   // a saved route only fits the same place and day
 }
 export function editBooking(b) {
   form(t('Booking'), [
@@ -107,7 +108,7 @@ export function planPage() {
     h('div.sheet.over-map', null,
       strip,
       h('div.day-head', null, h('h1', null, [weekday[0].toUpperCase() + weekday.slice(1), stage?.name].filter(Boolean).join(' · ')), h('small', null, fmtDate(day, { day: 'numeric', month: 'long' }) + (day === today() ? ` · ${t('Today')}` : ''))),
-      stray.length > 0 && h('section.card.alert', null, h('h2', null, icon('warn'), t('Outside the trip dates')), stray.map(p => h('button.row', { type: 'button', onclick: () => editPlan(p) }, badge(p.icon), h('span.grow', null, h('b.pre', null, p.text), h('small', null, longDate(p.date)))))),
+      stray.length > 0 && h('section.card.alert', null, h('h2', null, icon('warn'), t('Outside the trip dates')), stray.map(p => h('button.row', { type: 'button', onclick: () => editPlan(p) }, badge(p.icon), h('span.grow', null, h('b.pre', null, planText(trip, p)), h('small', null, longDate(p.date)))))),
       items.length ? h('ol.timeline', null, items.map(p => {
         const [title, sub] = planLines(trip, p), under = [p.id === nextId && t('Next up'), sub].filter(Boolean).join(' · '), k = stops.indexOf(p);
         return [k > 0 && way(stops[k - 1], p), h('li' + (p.id === nextId ? '.current' : ''), null, h('time', null, p.time || '–'), h('span.stop' + (numbers.has(p.id) ? '' : '.none'), null, numbers.get(p.id) && String(numbers.get(p.id))),
